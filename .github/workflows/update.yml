@@ -46,6 +46,20 @@ jobs:
                  -e "/source = /s/$current/$latest/g" -e "s/sha256sums = .*/sha256sums = $sha256/" .SRCINFO
           grep -E '^(pkg(ver|rel)|sha256sums)=' PKGBUILD
 
+      # The AUR action can only build without the dependencies or with all of them, and python-box is only in the
+      # AUR, so the build is checked here with just the makedepends
+      - name: Build the package
+        if: steps.upstream.outputs.changed == 'true'
+        run: |
+          docker run --rm -v "$PWD/PKGBUILD:/src/PKGBUILD:ro" archlinux:base-devel bash -c '
+            set -euo pipefail
+            useradd -m builder
+            install -o builder -m 644 /src/PKGBUILD /home/builder/PKGBUILD
+            cd /home/builder
+            source PKGBUILD
+            pacman -Syu --noconfirm --needed "${makedepends[@]}"
+            runuser -u builder -- makepkg --nodeps --noconfirm'
+
       - name: Publish to AUR
         if: steps.upstream.outputs.changed == 'true'
         uses: KSXGitHub/github-actions-deploy-aur@v4.1.3
@@ -57,7 +71,7 @@ jobs:
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           commit_message: "automated upgrade to ${{ steps.upstream.outputs.latest }}"
           updpkgsums: false      # the checksum comes from PyPI
-          test: true             # sanity-checks the build before publishing
+          test: false            # built in the previous step
           allow_empty_commits: false
 
       - name: Mirror updated PKGBUILD back to GitHub
